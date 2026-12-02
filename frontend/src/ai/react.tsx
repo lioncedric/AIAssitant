@@ -58,6 +58,12 @@ export function useActiveScreen(): ScreenDef | null {
  * formulaire ou son dessin en revenant sur un écran.
  */
 const store = new Map<string, unknown>();
+
+/** Oublie l'état mémorisé des écrans (changement d'utilisateur). */
+export function clearPersistentState() {
+  store.clear();
+}
+
 export function usePersistentState<T>(key: string, initial: T | (() => T)) {
   const [value, setValue] = useState<T>(() =>
     store.has(key) ? (store.get(key) as T) : typeof initial === 'function' ? (initial as () => T)() : initial,

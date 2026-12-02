@@ -1,0 +1,21 @@
+{
+  "name": "@aiassistant/crm",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Backend CRM factice : API REST + spec OpenAPI annotée x-agent",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "start": "tsx src/server.ts",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "express": "^4.21.1"
+  },
+  "devDependencies": {
+    "@types/express": "^4.17.21",
+    "@types/node": "^20.17.6",
+    "tsx": "^4.19.2",
+    "typescript": "^5.6.3"
+  }
+}

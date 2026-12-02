@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import express from 'express';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { ClientMessage, ServerMessage, Skill } from '@aiassistant/shared';
+import { apiBaseUrl, loadApis } from './apiGateway';
 import { authMode, CONFIG, ROOT_DIR } from './config';
 import { modelsInfo } from './models';
 import { ChatSession } from './session';
@@ -38,6 +39,29 @@ app.delete('/api/skills/:name', async (req, res) => {
 
 app.get('/api/models', async (req, res) => {
   res.json(await modelsInfo(req.query.refresh === '1'));
+});
+
+/**
+ * Proxy vers les backends métier pour le frontend : /crm/quotes → <CRM>/quotes. Les écrans
+ * appellent ainsi leur API avec la session de l'utilisateur (en-tête Authorization transmis).
+ */
+app.use('/:api(crm)', async (req, res) => {
+  const base = apiBaseUrl(req.params.api);
+  if (!base) return res.status(404).json({ error: 'API inconnue' });
+  try {
+    const r = await fetch(`${base}${req.url}`, {
+      method: req.method,
+      headers: {
+        ...(req.headers.authorization ? { Authorization: req.headers.authorization } : {}),
+        'Content-Type': 'application/json',
+      },
+      ...(['GET', 'HEAD'].includes(req.method) ? {} : { body: JSON.stringify(req.body ?? {}) }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    res.status(r.status).type(r.headers.get('content-type') ?? 'application/json').send(await r.text());
+  } catch (e) {
+    res.status(502).json({ error: `API ${req.params.api} injoignable : ${(e as Error).message}` });
+  }
 });
 
 app.get('/api/health', (_req, res) => {
@@ -78,6 +102,7 @@ wss.on('connection', (ws: WebSocket) => {
 });
 
 await listSkills();
+await loadApis();
 server.listen(CONFIG.port, () => {
   const auth = { oauth_token: "token d'abonnement (CLAUDE_CODE_OAUTH_TOKEN)", api_key: 'clé API (ANTHROPIC_API_KEY)', local_login: 'connexion locale de Claude Code' }[authMode()];
   console.log(`AIAssistant API sur http://localhost:${CONFIG.port} — identifiants : ${auth}`);

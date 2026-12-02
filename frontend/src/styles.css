@@ -111,9 +111,19 @@ textarea {
 }
 .nav-foot {
   margin-top: auto;
-  font-size: 0.85rem;
+  font-size: 0.78rem;
   color: var(--muted);
   padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.nav-foot select {
+  font-size: 0.85rem;
+  padding: 5px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel-2);
 }
 .main {
   overflow: auto;

@@ -22,7 +22,7 @@ type Conn = 'connecting' | 'open' | 'closed';
  * Chaque message part avec le contexte de l'écran (registry.context()). Les appels d'outils du
  * bot (tool_request) sont exécutés ici, dans le navigateur, puis renvoyés au serveur.
  */
-export function useAssistant(registry: AiRegistry) {
+export function useAssistant(registry: AiRegistry, userToken: string) {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [busy, setBusy] = useState(false);
   const [conn, setConn] = useState<Conn>('connecting');
@@ -125,6 +125,21 @@ export function useAssistant(registry: AiRegistry) {
     [execute, send, updateTurn],
   );
 
+  // Jeton de l'utilisateur : envoyé à la connexion et à chaque changement d'utilisateur.
+  const tokenRef = useRef(userToken);
+  tokenRef.current = userToken;
+  const firstToken = useRef(userToken);
+  useEffect(() => {
+    send({ type: 'auth', token: userToken });
+    if (userToken === firstToken.current) return;
+    // Autre utilisateur : le serveur repart d'une conversation vide, l'affichage aussi.
+    firstToken.current = userToken;
+    for (const [, resolve] of confirms.current) resolve(false);
+    confirms.current.clear();
+    setBusy(false);
+    setEntries((l) => (l.length ? [{ role: 'notice', text: 'Utilisateur changé : nouvelle conversation.' }] : l));
+  }, [userToken, send]);
+
   // Connexion WebSocket avec reconnexion automatique.
   const onMessageRef = useRef(onMessage);
   onMessageRef.current = onMessage;
@@ -138,6 +153,7 @@ export function useAssistant(registry: AiRegistry) {
       wsRef.current = ws;
       ws.onopen = () => {
         setConn('open');
+        ws.send(JSON.stringify({ type: 'auth', token: tokenRef.current } satisfies ClientMessage));
         if (wasOpen) setEntries((l) => (l.length ? [...l, { role: 'notice', text: 'Connexion rétablie : le bot repart d\'une conversation vide.' }] : l));
         wasOpen = true;
       };

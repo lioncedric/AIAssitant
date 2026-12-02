@@ -1,5 +1,6 @@
 import { ActionButton, CheckboxField, MultiSelectField, NumberField, SelectField, TextField } from '../ai/fields';
 import { useAiScreen, useAiWidget, usePersistentState } from '../ai/react';
+import { apiFetch, useUser } from '../user';
 
 const PRODUCTS: Record<string, number> = { Starter: 12, Pro: 29, Enterprise: 59 };
 const COUNTRIES: Record<string, number> = { France: 0.2, Belgique: 0.21, Allemagne: 0.19, Suisse: 0.081, Canada: 0.05, 'États-Unis': 0 };
@@ -56,6 +57,7 @@ function compute(f: Form) {
 export function PricingScreen() {
   const [f, setF] = usePersistentState<Form>('pricing.form', INITIAL);
   const [quotes, setQuotes] = usePersistentState<Quote[]>('pricing.quotes', []);
+  const user = useUser();
   const set = <K extends keyof Form>(k: K) => (v: Form[K]) => setF((p) => ({ ...p, [k]: v }));
   const r = compute(f);
 
@@ -70,9 +72,10 @@ export function PricingScreen() {
       'Facturation annuelle : -15 % sur le récurrent.',
       'Codes promo : DEMO10 (-10 %), PARTENAIRE25 (-25 %, offre Enterprise uniquement).',
       'TVA selon le pays du client. Montants convertis dans la devise choisie (taux fixes : 1 € = 1,08 $ = 0,95 CHF).',
-      'Le récapitulatif se met à jour en direct. « Générer le devis » exige un nom de client et ajoute le devis à l\'historique.',
+      'Le récapitulatif se met à jour en direct. « Générer le devis » exige un nom de client : il enregistre le devis dans le CRM (statut brouillon) et l\'ajoute à la liste.',
+      'Les informations des clients existants (pays, effectif, partenaire, préférences) sont dans le CRM, pas sur cet écran.',
     ].join('\n'),
-    suggestions: ['Fais-moi un devis Pro pour 60 postes en Suisse, en CHF', 'Comment est calculé le total ?', 'Comment j\'applique un code promo ?', 'Quelle est l\'offre la moins chère pour 250 postes avec SSO ?'],
+    suggestions: ['Prépare un devis pour Globex à partir de sa fiche CRM', 'Quels devis sont en attente de réponse ?', 'Fais-moi un devis Pro pour 60 postes en Suisse, en CHF', 'Comment est calculé le total ?'],
   });
 
   useAiWidget({
@@ -142,12 +145,17 @@ export function PricingScreen() {
               label="Générer le devis"
               icon="📄"
               variant="primary"
-              description="Enregistre le devis actuel dans l'historique. Nécessite un nom de client."
-              run={() => {
+              description="Enregistre le devis actuel dans le CRM (statut brouillon). Nécessite un nom de client."
+              run={async () => {
                 if (!f.client.trim()) throw new Error('Renseignez le nom du client avant de générer le devis.');
-                const q = { num: `D-${String(quotes.length + 1).padStart(4, '0')}`, client: f.client.trim(), product: f.product, seats: f.seats, totalTTC: r.yearTTC };
+                // Écriture métier : c'est l'écran qui appelle son backend, avec la session de l'utilisateur.
+                const saved = await apiFetch<{ id: string; customerName: string; status: string }>(user, '/crm/quotes', {
+                  method: 'POST',
+                  body: JSON.stringify({ customerName: f.client.trim(), product: f.product, seats: f.seats, totalTTC: r.yearTTC }),
+                });
+                const q = { num: saved.id, client: saved.customerName, product: f.product, seats: f.seats, totalTTC: r.yearTTC };
                 setQuotes((l) => [q, ...l]);
-                return q;
+                return { ...q, statut: saved.status, enregistre: 'CRM' };
               }}
             />
             <ActionButton id="reset_form" label="Réinitialiser" variant="ghost" confirm description="Remet tout le formulaire à ses valeurs par défaut." run={() => setF(INITIAL)} />

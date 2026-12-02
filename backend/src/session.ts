@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { query, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { AppContext, ClientMessage, Effort, ServerMessage, UiToolName } from '@aiassistant/shared';
+import { allApiTools, apiToolsFor, createApiServers, type ApiTool } from './apiGateway';
 import { AGENT_DIR, CONFIG, agentEnv, authMode } from './config';
 import { cachedModel } from './models';
 import { formatUserMessage, SYSTEM_PROMPT } from './prompt';
@@ -60,14 +61,17 @@ interface Running {
   skillsVersion: number;
   model: string | null;
   effort: Effort | null;
+  /** Outils API de l'écran actif (passerelle OpenAPI), mis à jour par setMcpServers. */
+  apiToolIds: string[];
 }
 
 /**
  * Une conversation = un onglet du navigateur (une connexion WebSocket).
  *
  * Le sous-processus Claude Code reste ouvert entre les messages (moins de latence). Il est
- * relancé en reprenant la même session (`resume`) quand les skills changent ou après une
- * période d'inactivité, et recréé à neuf sur « Nouvelle conversation ».
+ * relancé en reprenant la même session (`resume`) quand les skills, le modèle ou l'effort
+ * changent ou après une période d'inactivité, et recréé à neuf sur « Nouvelle conversation ».
+ * Quand l'écran change, ses outils API sont remplacés à chaud (setMcpServers), sans relance.
  */
 export class ChatSession {
   private running: Running | null = null;
@@ -77,6 +81,8 @@ export class ChatSession {
   /** Messages dont le texte a déjà été envoyé en streaming (pour ne pas le renvoyer en double). */
   private streamed = new Set<string>();
   private idleTimer: NodeJS.Timeout | null = null;
+  /** Jeton de l'utilisateur connecté : transmis aux API métier, jamais au modèle. */
+  private userToken: string | null = null;
 
   constructor(private send: (m: ServerMessage) => void) {
     void this.sendStatus(CONFIG.model);
@@ -84,8 +90,20 @@ export class ChatSession {
 
   handle(msg: ClientMessage) {
     switch (msg.type) {
+      case 'auth': {
+        const token = typeof msg.token === 'string' && msg.token ? msg.token : null;
+        // Autre utilisateur : l'historique contient des données lues avec les droits du précédent,
+        // on repart d'une conversation vide (imposé ici, côté serveur).
+        if (this.userToken && token !== this.userToken) {
+          this.stop();
+          this.sessionId = null;
+          this.busy = false;
+        }
+        this.userToken = token;
+        return;
+      }
       case 'user_message':
-        return this.userMessage(msg.text, msg.context, msg.model ?? CONFIG.model, msg.effort ?? CONFIG.effort ?? null);
+        return void this.userMessage(msg.text, msg.context, msg.model ?? CONFIG.model, msg.effort ?? CONFIG.effort ?? null);
       case 'interrupt':
         return void this.running?.q.interrupt().catch(() => {});
       case 'reset':
@@ -113,26 +131,55 @@ export class ChatSession {
     this.pending.clear();
   }
 
-  private userMessage(text: string, context: AppContext, model: string | null, effort: Effort | null) {
+  private async userMessage(text: string, context: AppContext, model: string | null, effort: Effort | null) {
     if (this.busy) return this.send({ type: 'error', message: 'Une réponse est déjà en cours.' });
     const clean = String(text ?? '').trim();
     if (!clean) return;
+    this.busy = true;
+    this.touch();
+    this.send({ type: 'turn_start' });
     // Nouvelles skills, autre modèle ou autre niveau de réflexion : on relance le processus
     // en reprenant la conversation (resume), l'historique est conservé.
     const r = this.running;
     if (r && (r.skillsVersion !== skillsVersion() || r.model !== model || r.effort !== effort)) this.stop();
-    if (!this.running) this.start(model, effort);
-    this.busy = true;
-    this.touch();
-    this.send({ type: 'turn_start' });
-    this.running!.input.push({
+    // Outils API proposés sur l'écran affiché (x-agent.screens dans les specs OpenAPI).
+    const apiTools = apiToolsFor(context?.active?.id ?? null);
+    if (!this.running) this.start(model, effort, apiTools);
+    else if (!sameIds(this.running.apiToolIds, apiTools)) await this.swapApiTools(this.running, apiTools);
+    if (!this.running) return;
+    this.running.input.push({
       type: 'user',
       message: { role: 'user', content: formatUserMessage(clean, context) },
       parent_tool_use_id: null,
     });
   }
 
-  private start(model: string | null, effort: Effort | null) {
+  /** Écran changé : on remplace les serveurs MCP à chaud, sans relancer Claude. */
+  private async swapApiTools(r: Running, apiTools: ApiTool[]) {
+    try {
+      // Un serveur qui garde le même nom (ex. « crm ») n'est pas relu par Claude Code : on retire
+      // d'abord les serveurs API, puis on ajoute les nouveaux, qui sont alors listés à neuf.
+      await r.q.setMcpServers(this.mcpServers([]));
+      const res = await r.q.setMcpServers(this.mcpServers(apiTools));
+      if (Object.keys(res.errors).length) console.warn('[agent] setMcpServers :', res.errors);
+      r.apiToolIds = apiTools.map((t) => t.id);
+      console.log(`[agent] écran changé, outils API remplacés à chaud : ${r.apiToolIds.join(', ') || 'aucun'}`);
+    } catch (e) {
+      // Repli : relance complète en reprenant la conversation.
+      console.warn(`[agent] setMcpServers a échoué (${(e as Error).message}), relance de la session`);
+      this.stop();
+      this.start(r.model, r.effort, apiTools);
+    }
+  }
+
+  private mcpServers(apiTools: ApiTool[]) {
+    return {
+      [UI_SERVER]: createUiServer((name, args) => this.callBrowser(name, args)),
+      ...createApiServers(apiTools, () => this.userToken),
+    };
+  }
+
+  private start(model: string | null, effort: Effort | null, apiTools: ApiTool[]) {
     const info = cachedModel(model);
     // Effort ignoré si le modèle n'en accepte pas (ou pas ce niveau-là).
     const useEffort = effort && (!info || info.efforts.includes(effort)) ? effort : null;
@@ -142,14 +189,16 @@ export class ChatSession {
       options: {
         cwd: AGENT_DIR,
         systemPrompt: SYSTEM_PROMPT,
-        // Aucun outil intégré (fichiers, shell, web) sauf Skill : seulement nos outils d'interface et les skills.
+        // Aucun outil intégré (fichiers, shell, web) sauf Skill : seulement nos outils d'interface,
+        // les outils API de l'écran (passerelle OpenAPI) et les skills.
         tools: ['Skill'],
         disallowedTools: BUILTIN_TOOLS,
-        mcpServers: { [UI_SERVER]: createUiServer((name, args) => this.callBrowser(name, args)) },
-        // Chaque appel d'outil passe par ce filtre : nos outils d'interface et Skill, rien d'autre.
+        mcpServers: this.mcpServers(apiTools),
+        // Chaque appel d'outil passe par ce filtre : nos serveurs internes (source sdk) et Skill, rien d'autre.
         canUseTool: async (toolName, _input, { mcpServer }) => {
-          const isUiTool = UI_TOOL_IDS.includes(toolName) && (!mcpServer || mcpServer.source === 'sdk');
-          if (isUiTool || toolName === 'Skill') return { behavior: 'allow' };
+          const internal = !mcpServer || mcpServer.source === 'sdk';
+          const allowed = UI_TOOL_IDS.includes(toolName) || (this.running?.apiToolIds ?? []).includes(toolName);
+          if ((allowed && internal) || toolName === 'Skill') return { behavior: 'allow' };
           return { behavior: 'deny', message: `L'outil ${toolName} n'est pas disponible dans cette application.` };
         },
         // Seulement les réglages du dossier agent/ : ni ~/.claude, ni les skills personnelles.
@@ -165,7 +214,7 @@ export class ChatSession {
         stderr: (d) => process.stderr.write(`[claude] ${d}`),
       },
     });
-    const running: Running = { q, input, skillsVersion: skillsVersion(), model, effort };
+    const running: Running = { q, input, skillsVersion: skillsVersion(), model, effort, apiToolIds: apiTools.map((t) => t.id) };
     this.running = running;
     void this.pump(running);
   }
@@ -212,7 +261,7 @@ export class ChatSession {
           // Le SDK liste toutes les skills découvertes ; seules les nôtres sont activées.
           const skills = m.skills.filter((s) => skillNames().includes(s));
           console.log(`[agent] session ${m.session_id} · modèle ${m.model} · outils : ${m.tools.join(', ') || 'aucun'} · skills : ${skills.join(', ') || 'aucune'}`);
-          this.send({ type: 'status', status: { auth: authMode(), model: m.model, skills } });
+          this.send({ type: 'status', status: { auth: authMode(), model: m.model, skills, apiTools: apiToolInfos() } });
         }
         return;
 
@@ -287,7 +336,7 @@ export class ChatSession {
 
   private async sendStatus(model: string | null) {
     const skills = await listSkills().catch(() => []);
-    this.send({ type: 'status', status: { auth: authMode(), model, skills: skills.map((s) => s.name) } });
+    this.send({ type: 'status', status: { auth: authMode(), model, skills: skills.map((s) => s.name), apiTools: apiToolInfos() } });
   }
 }
 
@@ -301,4 +350,12 @@ function toolOutputText(content: unknown): string {
       .join('\n');
   else text = '';
   return text.length > MAX_TOOL_OUTPUT ? `${text.slice(0, MAX_TOOL_OUTPUT)}…` : text;
+}
+
+function sameIds(a: string[], b: ApiTool[]): boolean {
+  return a.length === b.length && b.every((t) => a.includes(t.id));
+}
+
+function apiToolInfos() {
+  return allApiTools().map(({ id, api, title }) => ({ id, api, title }));
 }

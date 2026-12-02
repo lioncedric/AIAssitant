@@ -124,6 +124,8 @@ export interface ModelsInfo {
 
 /** Navigateur → serveur */
 export type ClientMessage =
+  /** Jeton de l'utilisateur connecté, utilisé par la passerelle API (jamais envoyé au modèle). */
+  | { type: 'auth'; token: string | null }
   /** model / effort : choix du sélecteur du chat (null = défaut). */
   | { type: 'user_message'; text: string; context: AppContext; model: string | null; effort: Effort | null }
   | { type: 'interrupt' }
@@ -150,4 +152,13 @@ export interface AssistantStatus {
   auth: 'oauth_token' | 'api_key' | 'local_login';
   model: string | null;
   skills: string[];
+  /** Outils tirés des API métier (passerelle OpenAPI), pour l'affichage dans le chat. */
+  apiTools: ApiToolInfo[];
+}
+
+export interface ApiToolInfo {
+  /** Nom vu par le modèle : mcp__<api>__<outil> */
+  id: string;
+  api: string;
+  title: string;
 }

@@ -4,6 +4,8 @@ import type { AiRegistry } from '../ai/registry';
 import { renderMarkdown } from './markdown';
 import { ModelPicker, useModelChoice } from './ModelPicker';
 import { SkillsPanel } from './SkillsPanel';
+import { useUser } from '../user';
+import type { ApiToolInfo } from '@aiassistant/shared';
 import { useAssistant, type Entry, type Item } from './useAssistant';
 
 const AUTH_LABEL = { oauth_token: 'abonnement', api_key: 'clé API', local_login: 'connexion locale' };
@@ -11,7 +13,8 @@ const AUTH_LABEL = { oauth_token: 'abonnement', api_key: 'clé API', local_login
 export function ChatPanel() {
   const registry = useRegistry();
   const screen = useActiveScreen();
-  const { entries, busy, conn, status, ask, interrupt, reset, answerConfirm } = useAssistant(registry);
+  const user = useUser();
+  const { entries, busy, conn, status, ask, interrupt, reset, answerConfirm } = useAssistant(registry, user.token);
   const choice = useModelChoice();
   const [tab, setTab] = useState<'chat' | 'skills'>('chat');
   const [draft, setDraft] = useState('');
@@ -83,7 +86,7 @@ export function ChatPanel() {
               </div>
             )}
             {entries.map((e, i) => (
-              <EntryView key={i} entry={e} registry={registry} onConfirm={answerConfirm} />
+              <EntryView key={i} entry={e} registry={registry} apiTools={status?.apiTools ?? []} onConfirm={answerConfirm} />
             ))}
           </div>
 
@@ -125,14 +128,14 @@ export function ChatPanel() {
   );
 }
 
-function EntryView({ entry, registry, onConfirm }: { entry: Entry; registry: AiRegistry; onConfirm: (key: string, ok: boolean) => void }) {
+function EntryView({ entry, registry, apiTools, onConfirm }: { entry: Entry; registry: AiRegistry; apiTools: ApiToolInfo[]; onConfirm: (key: string, ok: boolean) => void }) {
   if (entry.role === 'user') return <div className="msg user">{entry.text}</div>;
   if (entry.role === 'notice') return <div className="msg notice">{entry.text}</div>;
   const empty = entry.items.every((it) => (it.kind === 'text' || it.kind === 'thinking') && !it.text.trim());
   return (
     <div className="msg bot">
       {entry.items.map((it, i) => (
-        <ItemView key={i} item={it} registry={registry} onConfirm={onConfirm} live={!entry.done && i === entry.items.length - 1} />
+        <ItemView key={i} item={it} registry={registry} apiTools={apiTools} onConfirm={onConfirm} live={!entry.done && i === entry.items.length - 1} />
       ))}
       {!entry.done && empty && <div className="typing"><span /><span /><span /></div>}
       {entry.error && <div className="msg-error">⚠ {entry.error}</div>}
@@ -145,7 +148,7 @@ function EntryView({ entry, registry, onConfirm }: { entry: Entry; registry: AiR
   );
 }
 
-function ItemView({ item, registry, onConfirm, live }: { item: Item; registry: AiRegistry; onConfirm: (key: string, ok: boolean) => void; live: boolean }) {
+function ItemView({ item, registry, apiTools, onConfirm, live }: { item: Item; registry: AiRegistry; apiTools: ApiToolInfo[]; onConfirm: (key: string, ok: boolean) => void; live: boolean }) {
   switch (item.kind) {
     case 'text':
       return item.text ? <div className="md" dangerouslySetInnerHTML={{ __html: renderMarkdown(item.text) }} /> : null;
@@ -157,7 +160,7 @@ function ItemView({ item, registry, onConfirm, live }: { item: Item; registry: A
         </details>
       ) : null;
     case 'tool': {
-      const { icon, label } = describeTool(item.name, item.input, registry);
+      const { icon, label } = describeTool(item.name, item.input, registry, apiTools);
       return (
         <details className={`tool ${item.status}`}>
           <summary>
@@ -198,8 +201,16 @@ function ItemView({ item, registry, onConfirm, live }: { item: Item; registry: A
 }
 
 /** Libellé lisible d'un appel d'outil : « Modifie Devise → USD », « Exécute Calculer »… */
-function describeTool(name: string, input: unknown, registry: AiRegistry): { icon: string; label: string } {
+function describeTool(name: string, input: unknown, registry: AiRegistry, apiTools: ApiToolInfo[]): { icon: string; label: string } {
   const a = (input ?? {}) as Record<string, any>;
+  // Outil tiré d'une API métier : « CRM · Rechercher des clients (search: Globex) »
+  const api = apiTools.find((t) => t.id === name);
+  if (api) {
+    const args = Object.entries(a)
+      .map(([k, v]) => `${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`)
+      .join(', ');
+    return { icon: '🔌', label: `${api.api.toUpperCase()} · ${api.title}${args ? ` (${args})` : ''}` };
+  }
   const short = name.replace(/^mcp__ui__/, '');
   const fmt = (v: unknown) => (typeof v === 'string' ? v : JSON.stringify(v));
   switch (short) {

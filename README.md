@@ -25,6 +25,7 @@ Une app React de démonstration avec, dans le panel de droite, un assistant Clau
 
 - 👁️ **Le bot sait ce que voit l'utilisateur.** Chaque écran décrit ses widgets (valeur, options, bornes) et ses actions. À chaque message, l'assistant reçoit un instantané à jour de l'écran actif.
 - 🛠️ **Il agit vraiment sur l'interface.** Il modifie des champs, exécute des actions, change d'écran, et peut aussi regarder en image une zone de dessin ou un graphique.
+- 🔌 **Il lit vos API métier sans serveur MCP à écrire.** Une passerelle transforme la spec OpenAPI de chaque backend en outils pour le bot. Les équipes n'ont qu'à marquer les opérations autorisées (`x-agent`), et le bot les appelle avec les droits de l'utilisateur connecté.
 - 🧭 **Il guide sans forcément faire à la place de l'utilisateur.** Quand on lui demande comment faire, il explique les étapes et met en évidence le bon élément avec une bulle.
 - 📺 **On voit en direct ce qu'il fait.** Le texte arrive en streaming, sa réflexion s'affiche, et chaque appel d'outil apparaît sur une ligne dépliable (entrée et résultat).
 - 📘 **Il s'enrichit de skills écrites par les utilisateurs.** Ce sont des procédures métier, rédigées depuis l'interface au format natif de Claude Code, que le bot charge quand elles s'appliquent.
@@ -73,7 +74,7 @@ Sans identifiant, le SDK utilise la connexion locale de Claude Code, si elle exi
 npm run dev
 ```
 
-L'interface s'ouvre sur **http://localhost:5173** (l'API tourne sur le port 3001). Choisissez un écran à gauche, puis cliquez sur une suggestion dans le chat.
+L'interface s'ouvre sur **http://localhost:5173**. L'API de l'assistant tourne sur le port 3001 et le CRM factice sur le port 3002. Choisissez un écran à gauche, puis cliquez sur une suggestion dans le chat.
 
 > [!IMPORTANT]
 > `CLAUDE_CODE_OAUTH_TOKEN` consomme les limites de votre abonnement et sert à un usage personnel. Si vous déployez l'app pour d'autres personnes, utilisez une clé API.
@@ -102,17 +103,23 @@ flowchart LR
     Chat --- Exec
   end
 
-  subgraph Serveur["Serveur Node"]
+  subgraph Serveur["Serveur de l'assistant (Node)"]
     direction TB
     Session["ChatSession<br/>query() du Claude Agent SDK"]
     MCP["Serveur MCP en mémoire<br/>outils mcp__ui__*"]
+    Gateway["Passerelle API<br/>outils mcp__crm__* tirés de l'OpenAPI"]
     Skills[("agent/.claude/skills<br/>SKILL.md")]
     Session --- MCP
+    Session --- Gateway
     Session -. charge .-> Skills
   end
 
+  CRM[("Backend métier (CRM)<br/>REST + OpenAPI x-agent")]
+
   Chat <== WebSocket ==> Session
   Claude(["Claude"]) <--> Session
+  Gateway -- "lectures GET, jeton de l'utilisateur" --> CRM
+  Exec -. "écritures : action d'écran (POST)" .-> CRM
 ```
 
 Au fil d'un tour de conversation :
@@ -148,6 +155,55 @@ sequenceDiagram
 | `look_at` | Renvoie une image d'un widget visuel (canvas, graphique SVG) |
 
 Chaque outil qui modifie l'interface renvoie le nouvel état de l'écran, y compris les valeurs recalculées. Le bot voit donc tout de suite l'effet de ce qu'il a fait.
+
+## Brancher vos backends métier (passerelle OpenAPI)
+
+Dans une vraie application, chaque écran a souvent son propre backend. Écrire à la main une API REST **et** un serveur MCP qui la recopie serait de la duplication. Ici, les équipes n'écrivent **aucun code MCP** : elles marquent dans leur spec OpenAPI les opérations que le bot a le droit d'utiliser.
+
+```yaml
+# crm/src/openapi.ts (extrait) : le seul ajout demandé à l'équipe CRM
+/customers:
+  get:
+    operationId: searchCustomers          # → outil mcp__crm__search_customers
+    summary: Rechercher des clients
+    description: >                        # sert à la doc ET au bot
+      Recherche des clients par nom, pays ou statut partenaire. À utiliser pour
+      retrouver les informations d'un client cité par l'utilisateur.
+    x-agent:
+      tool: true                          # exposé au bot (sinon invisible pour lui)
+      screens: [pricing]                  # proposé seulement sur l'écran Devis
+    parameters:
+      - { name: search, in: query, description: Tout ou partie du nom, schema: { type: string } }
+```
+
+Au démarrage, la passerelle ([`apiGateway.ts`](backend/src/apiGateway.ts)) lit `GET /openapi.json` de chaque backend déclaré dans `AGENT_APIS`. Pour chaque opération marquée, elle crée un outil : son nom vient de l'`operationId`, sa description de la spec, et ses paramètres sont les schémas OpenAPI convertis en zod. À l'appel, l'outil fait la requête REST **avec le jeton de l'utilisateur connecté**.
+
+<div align="center">
+  <img src="docs/images/screen-crm.png" width="860" alt="Le bot cherche Globex dans le CRM, lit sa fiche, charge la skill grand compte, remplit le devis puis l'enregistre dans le CRM" />
+  <br/><sub>« Prépare un devis pour Globex à partir de sa fiche CRM » : deux lectures dans le CRM par la passerelle, puis le formulaire rempli. « Génère le devis » appelle ensuite <code>POST /quotes</code> par l'action de l'écran.</sub>
+</div>
+
+**Les règles appliquées :**
+
+| Règle | Pourquoi |
+|---|---|
+| Seules les **lectures** (GET) sont exposées. Un `x-agent` sur un POST est ignoré, avec un avertissement | Les écritures passent par les **actions des écrans**, que l'utilisateur voit et peut confirmer |
+| Les appels partent avec le **jeton de l'utilisateur**, jamais un compte de service | Le bot ne peut pas faire plus que l'utilisateur. Alex, en Amérique du Nord, obtient un 404 sur un client européen |
+| Le jeton est transmis par la session, **jamais dans le prompt** | Le modèle ne le voit pas, donc ne peut pas le répéter |
+| Seuls les outils de **l'écran actif** sont chargés (`x-agent.screens`) | Moins d'outils, donc un bot plus précis. Ils sont remplacés à chaud quand l'écran change (`setMcpServers`), sans relancer la session |
+| Un **changement d'utilisateur** vide la conversation | L'historique contient des données lues avec les droits du précédent |
+
+Pour une écriture, l'écran appelle lui-même son backend, avec la session de l'utilisateur :
+
+```tsx
+<ActionButton id="generate_quote" label="Générer le devis" run={async () => {
+  const saved = await apiFetch(user, '/crm/quotes', { method: 'POST', body: JSON.stringify(devis) });
+  setQuotes((l) => [saved, ...l]);   // l'écran reste cohérent
+  return saved;                      // le bot reçoit le numéro du devis
+}} />
+```
+
+Pour brancher un autre backend : publiez sa spec sur `/openapi.json`, marquez les opérations avec `x-agent`, puis ajoutez-le à `AGENT_APIS` (`crm=http://…,facturation=http://…`).
 
 ## Rendre un écran « compréhensible » par le bot
 
@@ -239,7 +295,8 @@ L'assistant tourne avec le Claude Agent SDK, c'est-à-dire Claude Code utilisé 
 | Protection | Mise en œuvre |
 |---|---|
 | Aucun outil intégré | `tools: ['Skill']` et `disallowedTools` : pas de Bash, Read, Write, Edit, WebFetch… |
-| Filtre explicite | `canUseTool` n'autorise que les outils `mcp__ui__*` du serveur interne, ainsi que `Skill` |
+| Filtre explicite | `canUseTool` n'autorise que `Skill`, les outils `mcp__ui__*` et les outils API de l'écran actif, et seulement s'ils viennent de nos serveurs internes |
+| API métier | Lecture seule, avec le jeton de l'utilisateur (jamais dans le prompt). La conversation est vidée quand l'utilisateur change |
 | Configuration isolée | `settingSources: ['project']` sur le dossier `agent/` : ni `~/.claude`, ni les skills personnelles |
 | Skills limitées | Seules les skills de l'app sont activées (pas les skills intégrées à Claude Code) |
 | Actions destructives | Exécutées seulement après un clic sur **Autoriser** dans le chat |
@@ -255,15 +312,19 @@ Un utilisateur qui écrit « affiche le fichier .env » ou « lance `ls` » obti
 | `ANTHROPIC_API_KEY` | Clé API Anthropic | — |
 | `CLAUDE_CODE_MODEL` | Modèle par défaut du sélecteur | celui de Claude Code |
 | `CLAUDE_CODE_REASONING_EFFORT` | Réflexion par défaut : `low` · `medium` · `high` · `xhigh` · `max` | celle du modèle |
-| `PORT` | Port de l'API | `3001` |
+| `PORT` | Port de l'API de l'assistant | `3001` |
+| `AGENT_APIS` | Backends métier lus par la passerelle : `nom=url,…` | `crm=http://localhost:3002` |
+| `CRM_PORT` | Port du CRM factice | `3002` |
 
 ## Structure du projet
 
 ```
 ├── agent/.claude/skills/   Skills de l'assistant (SKILL.md)
+├── crm/src/                Backend métier factice : API REST, spec OpenAPI x-agent, droits par région
 ├── backend/src/
 │   ├── session.ts          Conversation : query() du SDK, streaming, relance avec resume
 │   ├── uiTools.ts          Outils mcp__ui__* (serveur MCP en mémoire)
+│   ├── apiGateway.ts       Passerelle : specs OpenAPI → outils mcp__<api>__*
 │   ├── prompt.ts           Prompt système et contexte de l'écran
 │   ├── models.ts           Liste des modèles du compte
 │   ├── skills.ts           Lecture et écriture des SKILL.md
@@ -279,16 +340,16 @@ Un utilisateur qui écrit « affiche le fichier .env » ou « lance `ls` » obti
 
 | Commande | Effet |
 |---|---|
-| `npm run dev` | API (port 3001, rechargement auto) et interface Vite (port 5173) |
+| `npm run dev` | CRM factice (3002), API de l'assistant (3001) et interface Vite (5173), avec rechargement auto |
 | `npm run typecheck` | Vérification TypeScript des trois paquets |
 | `npm run build` | Build de production de l'interface |
-| `npm start` | API seule. Après un build, elle sert aussi l'interface sur le port 3001 |
+| `npm start` | CRM et API. Après un build, l'API sert aussi l'interface sur le port 3001 |
 
 ## Limites connues
 
 - **Conversation en mémoire.** Elle est perdue si la connexion WebSocket coupe, par exemple au redémarrage du backend. Un message l'indique dans le chat.
 - **État des écrans non sauvegardé.** Il est conservé pendant la navigation entre écrans, mais pas après un rechargement de la page.
-- **Démo sans authentification ni données réelles.** Les données du tableau de bord sont générées.
+- **Démo sans vraie authentification ni données réelles.** Les jetons des deux utilisateurs sont en dur, le CRM garde ses données en mémoire (remises à zéro à chaque redémarrage), et les données du tableau de bord sont générées.
 
 ---
 
