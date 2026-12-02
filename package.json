@@ -1,0 +1,16 @@
+{
+  "name": "aiassistant",
+  "private": true,
+  "version": "0.1.0",
+  "description": "App de démo React avec un assistant IA (Claude Agent SDK) qui connaît et pilote l'écran affiché",
+  "workspaces": ["shared", "backend", "frontend"],
+  "scripts": {
+    "dev": "concurrently -n api,web -c blue,magenta \"npm run dev -w backend\" \"npm run dev -w frontend\"",
+    "build": "npm run build -w frontend",
+    "start": "npm run start -w backend",
+    "typecheck": "npm run typecheck -w shared && npm run typecheck -w backend && npm run typecheck -w frontend"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0"
+  }
+}

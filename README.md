@@ -1,1 +1,305 @@
-# AIAssitant
+<div align="center">
+
+<img src="docs/images/logo.svg" width="72" alt="" />
+
+# AIAssistant
+
+**Un assistant IA qui voit votre interface et sait s'en servir.**<br/>
+Une app React de démonstration avec, dans le panel de droite, un assistant Claude qui connaît l'écran affiché. Il peut remplir les champs, lancer les actions, expliquer le fonctionnement ou montrer à l'utilisateur où cliquer.
+
+[![CI](https://github.com/lioncedric/AIAssitant/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/lioncedric/AIAssitant/actions/workflows/ci.yml)
+![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
+![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)
+![Node.js](https://img.shields.io/badge/Node.js-20.12+-5FA04E?logo=nodedotjs&logoColor=white)
+![Vite](https://img.shields.io/badge/Vite-5-646CFF?logo=vite&logoColor=white)
+![Claude Agent SDK](https://img.shields.io/badge/Claude_Agent_SDK-D97757?logo=anthropic&logoColor=white)
+
+</div>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.png" />
+  <img src="docs/images/hero-light.png" alt="Simulateur de devis rempli par l'assistant : à droite, le chat montre les champs modifiés et la réponse ; à gauche, le champ Code promo est mis en évidence avec une bulle explicative" />
+</picture>
+
+## Pourquoi AIAssistant
+
+- 👁️ **Le bot sait ce que voit l'utilisateur.** Chaque écran décrit ses widgets (valeur, options, bornes) et ses actions. À chaque message, l'assistant reçoit un instantané à jour de l'écran actif.
+- 🛠️ **Il agit vraiment sur l'interface.** Il modifie des champs, exécute des actions, change d'écran, et peut aussi regarder en image une zone de dessin ou un graphique.
+- 🧭 **Il guide sans forcément faire à la place de l'utilisateur.** Quand on lui demande comment faire, il explique les étapes et met en évidence le bon élément avec une bulle.
+- 📺 **On voit en direct ce qu'il fait.** Le texte arrive en streaming, sa réflexion s'affiche, et chaque appel d'outil apparaît sur une ligne dépliable (entrée et résultat).
+- 📘 **Il s'enrichit de skills écrites par les utilisateurs.** Ce sont des procédures métier, rédigées depuis l'interface au format natif de Claude Code, que le bot charge quand elles s'appliquent.
+- 🔒 **Il n'a aucun accès au serveur.** Ni fichiers, ni shell, ni web : seulement l'interface. Les actions destructives attendent un clic sur « Autoriser ».
+- ⚙️ **Le modèle et le niveau de réflexion se choisissent dans le chat.** La liste vient de votre compte Claude, et un changement s'applique sans perdre la conversation.
+
+<div align="center">
+  <img src="docs/images/demo.gif" width="860" alt="Démo : on demande un devis grand compte, le bot charge la skill devis-grand-compte puis remplit le formulaire en direct" />
+  <br/><sub>« Prépare un devis grand compte pour Globex, 250 postes. Ils sont partenaires. » : le bot charge la skill <code>devis-grand-compte</code> et remplit le formulaire.</sub>
+</div>
+
+## Galerie
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/screen-drawing.png" alt="Atelier de dessin : paysage au coucher du soleil dessiné par le bot" /><br/><sub><b>Atelier de dessin</b> · le bot charge une skill, dessine avec des formes, puis vérifie son rendu en regardant l'image.</sub></td>
+    <td width="50%"><img src="docs/images/screen-dashboard.png" alt="Tableau de bord : commandes en Asie sur 12 mois, comparées à la période précédente" /><br/><sub><b>Tableau de bord</b> · cinq filtres réglés en un seul appel, puis une analyse de la tendance à partir des données du graphique.</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/screen-settings.png" alt="Paramètres passés en mode sombre avec un accent orange" /><br/><sub><b>Paramètres</b> · « Passe en mode sombre avec un accent orange » : le thème change dans toute l'application.</sub></td>
+    <td>
+      <table>
+        <tr>
+          <td><img src="docs/images/confirm.png" alt="Carte de confirmation Autoriser / Refuser dans le chat" /></td>
+          <td><img src="docs/images/skills-editor.png" alt="Éditeur de skills" /></td>
+        </tr>
+      </table>
+      <sub><b>Confirmation</b> d'une action destructive, et <b>éditeur de skills</b> intégré au panel.</sub>
+    </td>
+  </tr>
+</table>
+
+## Démarrage rapide
+
+**Prérequis :** Node.js 20.12 ou plus récent, et un compte Claude (abonnement Pro/Max ou clé API). Docker n'est pas nécessaire.
+
+```bash
+git clone https://github.com/lioncedric/AIAssitant.git
+cd AIAssitant
+npm install
+cp .env.example .env
+```
+
+Renseignez **un** identifiant dans `.env` :
+
+| Variable | Origine | Facturation |
+|---|---|---|
+| `CLAUDE_CODE_OAUTH_TOKEN` | `claude setup-token` | Abonnement Claude Pro/Max (usage personnel) |
+| `ANTHROPIC_API_KEY` | [Console Anthropic](https://console.anthropic.com/) | À l'usage, adaptée à une app ouverte à d'autres |
+
+Sans identifiant, le SDK utilise la connexion locale de Claude Code, si elle existe. Ensuite :
+
+```bash
+npm run dev
+```
+
+L'interface s'ouvre sur **http://localhost:5173** (l'API tourne sur le port 3001). Choisissez un écran à gauche, puis cliquez sur une suggestion dans le chat.
+
+> [!IMPORTANT]
+> `CLAUDE_CODE_OAUTH_TOKEN` consomme les limites de votre abonnement et sert à un usage personnel. Si vous déployez l'app pour d'autres personnes, utilisez une clé API.
+
+## Écrans de démo
+
+| Écran | Ce qu'il montre | Exemples de demandes |
+|---|---|---|
+| 🧾 **Simulateur de devis** | Formulaire, règles de calcul, total recalculé, actions avec confirmation | « Devis Pro pour 60 postes en Suisse, en CHF » · « Comment est calculé le total ? » |
+| 📊 **Tableau de bord ventes** | Filtres, indicateurs, graphique SVG, tableau, export CSV | « Commandes en Asie sur 12 mois » · « Décris la tendance » |
+| 🎨 **Atelier de dessin** | Zone de dessin à la souris, formes ajoutées par le bot, `look_at` | « Dessine une maison avec un soleil » · « Qu'est-ce que j'ai dessiné ? » |
+| ⚙️ **Paramètres** | Réglages qui s'appliquent à toute l'app (thème, accent, taille du texte) | « Passe en mode sombre » · « Le texte est trop petit » |
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph Navigateur["Navigateur (React)"]
+    direction TB
+    Ecran["Écran actif<br/>useAiScreen · useAiWidget · useAiAction"]
+    Registre[("Registre UI<br/>état + actions")]
+    Exec["Exécuteur d'outils<br/>flushSync → nouvel état"]
+    Chat["Panel de chat<br/>streaming · outils · confirmations"]
+    Ecran -- déclare --> Registre
+    Exec -- lit / modifie --> Registre
+    Chat --- Exec
+  end
+
+  subgraph Serveur["Serveur Node"]
+    direction TB
+    Session["ChatSession<br/>query() du Claude Agent SDK"]
+    MCP["Serveur MCP en mémoire<br/>outils mcp__ui__*"]
+    Skills[("agent/.claude/skills<br/>SKILL.md")]
+    Session --- MCP
+    Session -. charge .-> Skills
+  end
+
+  Chat <== WebSocket ==> Session
+  Claude(["Claude"]) <--> Session
+```
+
+Au fil d'un tour de conversation :
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant U as Utilisateur
+  participant F as Frontend
+  participant B as Backend (Agent SDK)
+  participant C as Claude
+  U->>F: « Passe la devise en USD »
+  F->>B: user_message + instantané de l'écran
+  B->>C: <app_context>…</app_context> + message
+  C-->>B: appel set_values(currency = USD)
+  B-->>F: tool_request (affiché en direct dans le chat)
+  F->>F: valide, applique sur l'état React, halo sur le champ
+  F->>B: tool_response + nouvel état de l'écran
+  B->>C: résultat de l'outil
+  C-->>B: réponse en streaming
+  B-->>F: text_delta… puis turn_end
+```
+
+### Les outils du bot
+
+| Outil | Rôle |
+|---|---|
+| `get_screen_state` | Relit l'état complet de l'écran actif |
+| `set_values` | Modifie un ou plusieurs widgets. Les valeurs sont validées selon le type : bornes, options permises, couleur hexadécimale… |
+| `invoke_action` | Exécute une action avec ses paramètres. Si elle est marquée `confirm`, l'utilisateur doit d'abord cliquer sur **Autoriser** |
+| `navigate` | Affiche un autre écran |
+| `highlight` | Encadre un élément de l'interface et affiche une bulle de message |
+| `look_at` | Renvoie une image d'un widget visuel (canvas, graphique SVG) |
+
+Chaque outil qui modifie l'interface renvoie le nouvel état de l'écran, y compris les valeurs recalculées. Le bot voit donc tout de suite l'effet de ce qu'il a fait.
+
+## Rendre un écran « compréhensible » par le bot
+
+Un écran se déclare avec trois hooks. Les composants de formulaire fournis ([`fields.tsx`](frontend/src/ai/fields.tsx)) se déclarent tout seuls :
+
+```tsx
+import { ActionButton, SelectField, SliderField } from '../ai/fields';
+import { useAiScreen, usePersistentState } from '../ai/react';
+
+export function ExportScreen() {
+  const [format, setFormat] = usePersistentState('export.format', 'PDF');
+  const [quality, setQuality] = usePersistentState('export.quality', 80);
+
+  useAiScreen({
+    id: 'export',
+    title: 'Export',
+    description: 'Exporte le rapport dans différents formats.',
+    guide: 'La qualité ne s\'applique qu\'aux formats image (PNG, JPEG).',
+    suggestions: ['Exporte en PNG haute qualité'],
+  });
+
+  return (
+    <div className="screen">
+      <SelectField id="format" label="Format" value={format} onChange={setFormat} options={['PDF', 'PNG', 'JPEG']} />
+      <SliderField id="quality" label="Qualité" value={quality} onChange={setQuality} min={10} max={100} unit=" %" />
+      <ActionButton id="export" label="Exporter" description="Télécharge le fichier" run={() => exportReport(format, quality)} />
+    </div>
+  );
+}
+```
+
+Ajoutez ensuite l'écran à `SCREENS` dans [`App.tsx`](frontend/src/App.tsx). C'est tout : le bot peut lire, modifier, exécuter et mettre en évidence chaque élément.
+
+<details>
+<summary><b>Widgets et actions sur mesure</b></summary>
+
+<br/>
+
+Pour un widget qui n'est pas un champ de formulaire, appelez `useAiWidget` directement :
+
+```tsx
+useAiWidget({
+  id: 'map',
+  type: 'canvas',               // text · textarea · number · select · multiselect · checkbox
+  label: 'Carte',               // slider · color · date · canvas · table · chart · display
+  description: 'Points placés par l\'utilisateur',
+  value: points,                // ce que le bot lit (gardez-le compact)
+  onChange: undefined,          // absent = lecture seule pour le bot
+  capture: async () => ({ data: toPngBase64(), mimeType: 'image/png' }), // active look_at
+});
+```
+
+Pour une action réservée au bot, sans bouton, avec des paramètres :
+
+```tsx
+useAiAction({
+  id: 'add_marker',
+  label: 'Ajouter un repère',
+  params: { lat: { type: 'number', description: 'Latitude', required: true }, lng: { type: 'number', description: 'Longitude', required: true } },
+  confirm: false,
+  run: ({ lat, lng }) => addMarker(Number(lat), Number(lng)),  // une exception = erreur renvoyée au bot
+});
+```
+
+</details>
+
+## Skills
+
+L'onglet **Skills** du panel permet de créer, modifier et supprimer des skills. Une skill est une procédure que le bot charge de lui-même quand sa description correspond à la demande. Elle est enregistrée au format natif de Claude Code :
+
+```markdown
+<!-- agent/.claude/skills/devis-grand-compte/SKILL.md -->
+---
+name: devis-grand-compte
+description: "[Écran: pricing] Quand l'utilisateur demande un devis pour un grand compte, une grande entreprise, ou plus de 100 postes."
+---
+
+1. Si le nom du client n'est pas connu, demande-le avant toute chose.
+2. Règle le formulaire : produit Enterprise, facturation annuelle, options Support 24/7 et SSO…
+3. Annonce le total TTC et propose de générer le devis.
+```
+
+Les modifications sont prises en compte dès le message suivant, sans perdre la conversation. Deux exemples sont fournis : `devis-grand-compte` et `dessin-paysage`.
+
+## Sécurité
+
+L'assistant tourne avec le Claude Agent SDK, c'est-à-dire Claude Code utilisé comme une bibliothèque. Par défaut, ce SDK peut lire et écrire des fichiers et lancer des commandes sur la machine du serveur. Ici, tout cela est coupé :
+
+| Protection | Mise en œuvre |
+|---|---|
+| Aucun outil intégré | `tools: ['Skill']` et `disallowedTools` : pas de Bash, Read, Write, Edit, WebFetch… |
+| Filtre explicite | `canUseTool` n'autorise que les outils `mcp__ui__*` du serveur interne, ainsi que `Skill` |
+| Configuration isolée | `settingSources: ['project']` sur le dossier `agent/` : ni `~/.claude`, ni les skills personnelles |
+| Skills limitées | Seules les skills de l'app sont activées (pas les skills intégrées à Claude Code) |
+| Actions destructives | Exécutées seulement après un clic sur **Autoriser** dans le chat |
+| Rendu du chat | Le Markdown du modèle est échappé avant mise en forme : aucun HTML n'est interprété |
+
+Un utilisateur qui écrit « affiche le fichier .env » ou « lance `ls` » obtient une réponse claire : le bot n'a accès qu'à l'interface.
+
+## Configuration
+
+| Variable | Rôle | Défaut |
+|---|---|---|
+| `CLAUDE_CODE_OAUTH_TOKEN` | Token d'abonnement Claude, prioritaire | — |
+| `ANTHROPIC_API_KEY` | Clé API Anthropic | — |
+| `CLAUDE_CODE_MODEL` | Modèle par défaut du sélecteur | celui de Claude Code |
+| `CLAUDE_CODE_REASONING_EFFORT` | Réflexion par défaut : `low` · `medium` · `high` · `xhigh` · `max` | celle du modèle |
+| `PORT` | Port de l'API | `3001` |
+
+## Structure du projet
+
+```
+├── agent/.claude/skills/   Skills de l'assistant (SKILL.md)
+├── backend/src/
+│   ├── session.ts          Conversation : query() du SDK, streaming, relance avec resume
+│   ├── uiTools.ts          Outils mcp__ui__* (serveur MCP en mémoire)
+│   ├── prompt.ts           Prompt système et contexte de l'écran
+│   ├── models.ts           Liste des modèles du compte
+│   ├── skills.ts           Lecture et écriture des SKILL.md
+│   └── server.ts           Express + WebSocket
+├── frontend/src/
+│   ├── ai/                 Registre, hooks, champs, exécuteur d'outils, mise en évidence
+│   ├── chat/               Panel de chat, sélecteur de modèle, éditeur de skills
+│   └── screens/            Les quatre écrans de démo
+└── shared/src/protocol.ts  Types partagés et messages WebSocket
+```
+
+## Scripts
+
+| Commande | Effet |
+|---|---|
+| `npm run dev` | API (port 3001, rechargement auto) et interface Vite (port 5173) |
+| `npm run typecheck` | Vérification TypeScript des trois paquets |
+| `npm run build` | Build de production de l'interface |
+| `npm start` | API seule. Après un build, elle sert aussi l'interface sur le port 3001 |
+
+## Limites connues
+
+- **Conversation en mémoire.** Elle est perdue si la connexion WebSocket coupe, par exemple au redémarrage du backend. Un message l'indique dans le chat.
+- **État des écrans non sauvegardé.** Il est conservé pendant la navigation entre écrans, mais pas après un rechargement de la page.
+- **Démo sans authentification ni données réelles.** Les données du tableau de bord sont générées.
+
+---
+
+<div align="center">
+<sub>Construit avec le <a href="https://platform.claude.com/docs/en/agent-sdk/overview">Claude Agent SDK</a>, React et Vite.</sub>
+</div>
