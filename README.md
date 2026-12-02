@@ -44,16 +44,8 @@ Une app React de démonstration avec, dans le panel de droite, un assistant Clau
     <td width="50%"><img src="docs/images/screen-dashboard.png" alt="Tableau de bord : commandes en Asie sur 12 mois, comparées à la période précédente" /><br/><sub><b>Tableau de bord</b> · cinq filtres réglés en un seul appel, puis une analyse de la tendance à partir des données du graphique.</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/images/screen-settings.png" alt="Paramètres passés en mode sombre avec un accent orange" /><br/><sub><b>Paramètres</b> · « Passe en mode sombre avec un accent orange » : le thème change dans toute l'application.</sub></td>
-    <td>
-      <table>
-        <tr>
-          <td><img src="docs/images/confirm.png" alt="Carte de confirmation Autoriser / Refuser dans le chat" /></td>
-          <td><img src="docs/images/skills-editor.png" alt="Éditeur de skills" /></td>
-        </tr>
-      </table>
-      <sub><b>Confirmation</b> d'une action destructive, et <b>éditeur de skills</b> intégré au panel.</sub>
-    </td>
+    <td width="50%"><img src="docs/images/screen-settings.png" alt="Paramètres passés en mode sombre avec un accent orange" /><br/><sub><b>Paramètres</b> · « Passe en mode sombre avec un accent orange » : le thème change dans toute l'application.</sub></td>
+    <td width="50%"><img src="docs/images/chat-panel.png" alt="Trois vues du panel : suggestions selon l'écran, carte de confirmation Autoriser / Refuser, éditeur de skills" /><br/><sub><b>Panel de l'assistant</b> · suggestions selon l'écran, confirmation des actions destructives, éditeur de skills.</sub></td>
   </tr>
 </table>
 
