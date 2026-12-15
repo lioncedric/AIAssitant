@@ -6,12 +6,16 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import type { ClientMessage, ServerMessage, Skill } from '@aiassistant/shared';
 import { apiBaseUrl, loadApis } from './apiGateway';
 import { authMode, CONFIG, ROOT_DIR } from './config';
+import { mountMcp } from './engines';
 import { modelsInfo } from './models';
 import { ChatSession } from './session';
 import { deleteSkill, listSkills, saveSkill } from './skills';
 
 const app = express();
 app.use(express.json({ limit: '1mb' }));
+
+// Outils du bot servis en MCP HTTP au moteur Copilot (protégés par un secret par conversation).
+mountMcp(app);
 
 /* --------------------------------- Skills --------------------------------- */
 
@@ -65,7 +69,7 @@ app.use('/:api(crm)', async (req, res) => {
 });
 
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, auth: authMode(), model: CONFIG.model });
+  res.json({ ok: true, engine: CONFIG.engine, auth: authMode(), model: CONFIG.model });
 });
 
 // En production (npm run build puis npm start), le backend sert aussi le frontend compilé.
@@ -104,6 +108,13 @@ wss.on('connection', (ws: WebSocket) => {
 await listSkills();
 await loadApis();
 server.listen(CONFIG.port, () => {
-  const auth = { oauth_token: "token d'abonnement (CLAUDE_CODE_OAUTH_TOKEN)", api_key: 'clé API (ANTHROPIC_API_KEY)', local_login: 'connexion locale de Claude Code' }[authMode()];
-  console.log(`AIAssistant API sur http://localhost:${CONFIG.port} — identifiants : ${auth}`);
+  const auth = {
+    oauth_token: "token d'abonnement (CLAUDE_CODE_OAUTH_TOKEN)",
+    api_key: 'clé API (ANTHROPIC_API_KEY)',
+    local_login: 'connexion locale de Claude Code',
+    github_token: 'jeton GitHub (COPILOT_GITHUB_TOKEN / GITHUB_TOKEN)',
+    copilot_login: 'connexion locale de la CLI Copilot (copilot login)',
+  }[authMode()];
+  const name = CONFIG.engine === 'copilot' ? 'GitHub Copilot CLI' : 'Claude Agent SDK';
+  console.log(`AIAssistant API sur http://localhost:${CONFIG.port} — moteur : ${name} — identifiants : ${auth}`);
 });

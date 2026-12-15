@@ -5,7 +5,7 @@
 # AIAssistant
 
 **Un assistant IA qui voit votre interface et sait s'en servir.**<br/>
-Une app React de démonstration avec, dans le panel de droite, un assistant Claude qui connaît l'écran affiché. Il peut remplir les champs, lancer les actions, expliquer le fonctionnement ou montrer à l'utilisateur où cliquer.
+Une app React de démonstration avec, dans le panel de droite, un assistant IA (Claude Agent SDK ou GitHub Copilot) qui connaît l'écran affiché. Il peut remplir les champs, lancer les actions, expliquer le fonctionnement ou montrer à l'utilisateur où cliquer.
 
 [![CI](https://github.com/lioncedric/AIAssitant/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/lioncedric/AIAssitant/actions/workflows/ci.yml)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
@@ -13,6 +13,7 @@ Une app React de démonstration avec, dans le panel de droite, un assistant Clau
 ![Node.js](https://img.shields.io/badge/Node.js-20.12+-5FA04E?logo=nodedotjs&logoColor=white)
 ![Vite](https://img.shields.io/badge/Vite-5-646CFF?logo=vite&logoColor=white)
 ![Claude Agent SDK](https://img.shields.io/badge/Claude_Agent_SDK-D97757?logo=anthropic&logoColor=white)
+![GitHub Copilot](https://img.shields.io/badge/GitHub_Copilot-000000?logo=githubcopilot&logoColor=white)
 
 </div>
 
@@ -30,7 +31,8 @@ Une app React de démonstration avec, dans le panel de droite, un assistant Clau
 - 📺 **On voit en direct ce qu'il fait.** Le texte arrive en streaming, sa réflexion s'affiche, et chaque appel d'outil apparaît sur une ligne dépliable (entrée et résultat).
 - 📘 **Il s'enrichit de skills écrites par les utilisateurs.** Ce sont des procédures métier, rédigées depuis l'interface au format natif de Claude Code, que le bot charge quand elles s'appliquent.
 - 🔒 **Il n'a aucun accès au serveur.** Ni fichiers, ni shell, ni web : seulement l'interface. Les actions destructives attendent un clic sur « Autoriser ».
-- ⚙️ **Le modèle et le niveau de réflexion se choisissent dans le chat.** La liste vient de votre compte Claude, et un changement s'applique sans perdre la conversation.
+- ⚙️ **Le modèle et le niveau de réflexion se choisissent dans le chat.** La liste vient de votre compte Claude ou Copilot, et un changement s'applique sans perdre la conversation.
+- 🔀 **Deux moteurs au choix.** Le Claude Agent SDK par défaut, ou la CLI GitHub Copilot (`AI_ENGINE=copilot`), avec les mêmes outils, skills et garde-fous.
 
 <div align="center">
   <img src="docs/images/demo.gif" width="860" alt="Démo : on demande un devis grand compte, le bot charge la skill devis-grand-compte puis remplit le formulaire en direct" />
@@ -52,7 +54,7 @@ Une app React de démonstration avec, dans le panel de droite, un assistant Clau
 
 ## Démarrage rapide
 
-**Prérequis :** Node.js 20.12 ou plus récent, et un compte Claude (abonnement Pro/Max ou clé API). Docker n'est pas nécessaire.
+**Prérequis :** Node.js 20.12 ou plus récent, et un compte Claude (abonnement Pro/Max ou clé API) ou un abonnement GitHub Copilot ([voir plus bas](#avec-github-copilot)). Docker n'est pas nécessaire.
 
 ```bash
 git clone https://github.com/lioncedric/AIAssitant.git
@@ -78,6 +80,22 @@ L'interface s'ouvre sur **http://localhost:5173**. L'API de l'assistant tourne s
 
 > [!IMPORTANT]
 > `CLAUDE_CODE_OAUTH_TOKEN` consomme les limites de votre abonnement et sert à un usage personnel. Si vous déployez l'app pour d'autres personnes, utilisez une clé API.
+
+### Avec GitHub Copilot
+
+Le même assistant peut tourner sur un abonnement GitHub Copilot au lieu d'un compte Claude. Installez la CLI Copilot, puis dans `.env` :
+
+```bash
+npm install -g @github/copilot
+```
+
+```ini
+AI_ENGINE=copilot
+# PAT fine-grained avec la permission « Copilot Requests ». Sans jeton : `copilot login`.
+COPILOT_GITHUB_TOKEN=github_pat_…
+```
+
+Le sélecteur du chat liste alors les modèles de votre compte Copilot (Claude, GPT, Gemini…) avec leur coût en crédits. Chaque message consomme des crédits IA selon le modèle choisi.
 
 ## Écrans de démo
 
@@ -105,8 +123,8 @@ flowchart LR
 
   subgraph Serveur["Serveur de l'assistant (Node)"]
     direction TB
-    Session["ChatSession<br/>query() du Claude Agent SDK"]
-    MCP["Serveur MCP en mémoire<br/>outils mcp__ui__*"]
+    Session["ChatSession<br/>moteur : Claude Agent SDK<br/>ou Copilot CLI (ACP)"]
+    MCP["Serveurs MCP<br/>outils mcp__ui__*"]
     Gateway["Passerelle API<br/>outils mcp__crm__* tirés de l'OpenAPI"]
     Skills[("agent/.claude/skills<br/>SKILL.md")]
     Session --- MCP
@@ -117,7 +135,7 @@ flowchart LR
   CRM[("Backend métier (CRM)<br/>REST + OpenAPI x-agent")]
 
   Chat <== WebSocket ==> Session
-  Claude(["Claude"]) <--> Session
+  Modele(["Claude · Copilot"]) <--> Session
   Gateway -- "lectures GET, jeton de l'utilisateur" --> CRM
   Exec -. "écritures : action d'écran (POST)" .-> CRM
 ```
@@ -129,8 +147,8 @@ sequenceDiagram
   autonumber
   participant U as Utilisateur
   participant F as Frontend
-  participant B as Backend (Agent SDK)
-  participant C as Claude
+  participant B as Backend (moteur)
+  participant C as Modèle
   U->>F: « Passe la devise en USD »
   F->>B: user_message + instantané de l'écran
   B->>C: <app_context>…</app_context> + message
@@ -155,6 +173,20 @@ sequenceDiagram
 | `look_at` | Renvoie une image d'un widget visuel (canvas, graphique SVG) |
 
 Chaque outil qui modifie l'interface renvoie le nouvel état de l'écran, y compris les valeurs recalculées. Le bot voit donc tout de suite l'effet de ce qu'il a fait.
+
+### Deux moteurs
+
+Les outils sont définis une seule fois (`backend/src/tools.ts`), sans dépendre du moteur. Chaque moteur les expose à sa façon :
+
+| | Claude Agent SDK (défaut) | GitHub Copilot (`AI_ENGINE=copilot`) |
+|---|---|---|
+| Pilotage | `query()` du SDK, dans le process Node | CLI `copilot --acp` (Agent Client Protocol, JSON-RPC sur stdio) |
+| Outils | Serveurs MCP en mémoire (`createSdkMcpServer`) | Point MCP HTTP du backend (`POST /mcp/<serveur>`), avec un secret par conversation |
+| Skills | Outil `Skill` natif de Claude Code | Outil `load_skill`, dont la description liste les skills |
+| Modèles | Ceux du compte Claude | Ceux du compte Copilot, avec leur coût en crédits |
+| Changement d'écran | Outils API remplacés à chaud (`setMcpServers`) | Relance de la CLI, qui reprend la session (`session/load`) |
+
+Le panel de chat reçoit les mêmes événements dans les deux cas (texte, réflexion, outils `mcp__<serveur>__<outil>`).
 
 ## Brancher vos backends métier (passerelle OpenAPI)
 
@@ -302,16 +334,32 @@ L'assistant tourne avec le Claude Agent SDK, c'est-à-dire Claude Code utilisé 
 | Actions destructives | Exécutées seulement après un clic sur **Autoriser** dans le chat |
 | Rendu du chat | Le Markdown du modèle est échappé avant mise en forme : aucun HTML n'est interprété |
 
+Avec le moteur Copilot, les mêmes protections reposent sur les options de la CLI :
+
+| Protection | Mise en œuvre |
+|---|---|
+| Outils intégrés invisibles | `--available-tools` ne laisse voir au modèle que nos outils (pas de bash, view, web_fetch…) |
+| Outils intégrés refusés | `--deny-tool shell write read url memory`, en seconde barrière |
+| Permissions | Seuls nos serveurs MCP sont autorisés (`--allow-tool`). Toute autre demande de permission est rejetée par le backend |
+| Configuration isolée | `--no-custom-instructions` et `--disable-builtin-mcps` : ni AGENTS.md, ni le serveur MCP GitHub |
+| Outils servis en HTTP | `POST /mcp/<serveur>` exige le secret aléatoire de la conversation, transmis à la CLI par ACP et jamais au modèle |
+
 Un utilisateur qui écrit « affiche le fichier .env » ou « lance `ls` » obtient une réponse claire : le bot n'a accès qu'à l'interface.
 
 ## Configuration
 
 | Variable | Rôle | Défaut |
 |---|---|---|
+| `AI_ENGINE` | Moteur : `claude` (Claude Agent SDK) ou `copilot` (GitHub Copilot CLI) | `claude` |
 | `CLAUDE_CODE_OAUTH_TOKEN` | Token d'abonnement Claude, prioritaire | — |
 | `ANTHROPIC_API_KEY` | Clé API Anthropic | — |
 | `CLAUDE_CODE_MODEL` | Modèle par défaut du sélecteur | celui de Claude Code |
 | `CLAUDE_CODE_REASONING_EFFORT` | Réflexion par défaut : `low` · `medium` · `high` · `xhigh` · `max` | celle du modèle |
+| `COPILOT_GITHUB_TOKEN` | PAT GitHub avec « Copilot Requests » (`GITHUB_TOKEN` est aussi lu) | `copilot login` |
+| `COPILOT_MODEL` | Modèle Copilot par défaut (ex. `claude-sonnet-5.5`) | celui de la CLI |
+| `COPILOT_REASONING_EFFORT` | Réflexion par défaut avec Copilot | celle du modèle |
+| `COPILOT_MAX_AI_CREDITS` | Plafond de crédits IA par processus Copilot (30 minimum) | aucun |
+| `COPILOT_CLI` | Commande de la CLI Copilot | `copilot` |
 | `PORT` | Port de l'API de l'assistant | `3001` |
 | `AGENT_APIS` | Backends métier lus par la passerelle : `nom=url,…` | `crm=http://localhost:3002` |
 | `CRM_PORT` | Port du CRM factice | `3002` |
@@ -322,12 +370,17 @@ Un utilisateur qui écrit « affiche le fichier .env » ou « lance `ls` » obti
 ├── agent/.claude/skills/   Skills de l'assistant (SKILL.md)
 ├── crm/src/                Backend métier factice : API REST, spec OpenAPI x-agent, droits par région
 ├── backend/src/
-│   ├── session.ts          Conversation : query() du SDK, streaming, relance avec resume
-│   ├── uiTools.ts          Outils mcp__ui__* (serveur MCP en mémoire)
+│   ├── session.ts          Conversation, indépendante du moteur : relance avec reprise de session
+│   ├── engines/
+│   │   ├── claude.ts       Moteur Claude Agent SDK : query(), streaming, serveurs MCP en mémoire
+│   │   ├── copilot.ts      Moteur GitHub Copilot : CLI pilotée par ACP
+│   │   └── mcpHttp.ts      Point MCP HTTP qui sert les outils à la CLI Copilot
+│   ├── tools.ts            Définition d'outil commune aux deux moteurs
+│   ├── uiTools.ts          Outils mcp__ui__*
 │   ├── apiGateway.ts       Passerelle : specs OpenAPI → outils mcp__<api>__*
 │   ├── prompt.ts           Prompt système et contexte de l'écran
 │   ├── models.ts           Liste des modèles du compte
-│   ├── skills.ts           Lecture et écriture des SKILL.md
+│   ├── skills.ts           Lecture et écriture des SKILL.md, outil load_skill (Copilot)
 │   └── server.ts           Express + WebSocket
 ├── frontend/src/
 │   ├── ai/                 Registre, hooks, champs, exécuteur d'outils, mise en évidence
@@ -354,5 +407,5 @@ Un utilisateur qui écrit « affiche le fichier .env » ou « lance `ls` » obti
 ---
 
 <div align="center">
-<sub>Construit avec le <a href="https://platform.claude.com/docs/en/agent-sdk/overview">Claude Agent SDK</a>, React et Vite.</sub>
+<sub>Construit avec le <a href="https://platform.claude.com/docs/en/agent-sdk/overview">Claude Agent SDK</a> (ou la <a href="https://docs.github.com/en/copilot/how-tos/use-copilot-agents/use-copilot-cli">CLI GitHub Copilot</a>), React et Vite.</sub>
 </div>

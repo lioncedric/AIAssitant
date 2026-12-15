@@ -8,7 +8,13 @@ import { useUser } from '../user';
 import type { ApiToolInfo } from '@aiassistant/shared';
 import { useAssistant, type Entry, type Item } from './useAssistant';
 
-const AUTH_LABEL = { oauth_token: 'abonnement', api_key: 'clé API', local_login: 'connexion locale' };
+const AUTH_LABEL = {
+  oauth_token: 'abonnement',
+  api_key: 'clé API',
+  local_login: 'connexion locale',
+  github_token: 'Copilot · jeton GitHub',
+  copilot_login: 'Copilot · connexion locale',
+};
 
 export function ChatPanel() {
   const registry = useRegistry();
@@ -141,8 +147,7 @@ function EntryView({ entry, registry, apiTools, onConfirm }: { entry: Entry; reg
       {entry.error && <div className="msg-error">⚠ {entry.error}</div>}
       {entry.done && entry.durationMs !== undefined && (
         <div className="msg-meta">
-          {(entry.durationMs / 1000).toFixed(1)} s{entry.costUsd ? ` · ~$${entry.costUsd.toFixed(4)}` : ''}
-        </div>
+          {(entry.durationMs / 1000).toFixed(1)} s{entry.costUsd ? ` · ~$${entry.costUsd.toFixed(4)}` : ''}        </div>
       )}
     </div>
   );

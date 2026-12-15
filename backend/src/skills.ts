@@ -1,7 +1,9 @@
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import * as z from 'zod';
 import { SKILL_NAME_RE, type Skill } from '@aiassistant/shared';
 import { SKILLS_DIR } from './config';
+import { textResult, type ToolDef } from './tools';
 
 /**
  * Skills de l'assistant, au format natif de Claude Code : `agent/.claude/skills/<nom>/SKILL.md`
@@ -14,8 +16,8 @@ import { SKILLS_DIR } from './config';
 
 const SCREEN_PREFIX = /^\[Écran: ([a-z0-9-]+)\]\s*/;
 let version = 0;
-/** Noms des skills connues (tenu à jour par listSkills / saveSkill / deleteSkill). */
-let names: string[] = [];
+/** Skills connues (tenu à jour par listSkills / saveSkill / deleteSkill). */
+let known: Skill[] = [];
 const listeners = new Set<() => void>();
 
 /** Incrémenté à chaque modification : les sessions redémarrent pour voir les nouvelles skills. */
@@ -25,7 +27,38 @@ export function skillsVersion(): number {
 
 /** Skills à activer dans le SDK : seulement les nôtres (pas les skills intégrées à Claude Code). */
 export function skillNames(): string[] {
-  return names;
+  return known.map((s) => s.name);
+}
+
+export const SKILLS_SERVER = 'skills';
+
+/**
+ * Équivalent de l'outil Skill de Claude Code pour les moteurs qui ne l'ont pas (Copilot) : la
+ * description liste les skills, l'outil renvoie les instructions de celle demandée. Aucun outil
+ * s'il n'y a pas de skill. Les sessions redémarrent quand les skills changent (skillsVersion).
+ */
+export function skillTools(): ToolDef[] {
+  if (!known.length) return [];
+  const list = known.map((s) => `- ${s.name} : ${s.screen ? `[Écran: ${s.screen}] ` : ''}${s.description}`).join('\n');
+  return [
+    {
+      server: SKILLS_SERVER,
+      name: 'load_skill',
+      description: `Charge les instructions d'une skill (procédure métier écrite par les utilisateurs). Quand la description d'une skill correspond à la demande ou à l'écran affiché, charge-la et suis ses instructions.\nSkills disponibles :\n${list}`,
+      shape: { name: z.enum(known.map((s) => s.name) as [string, ...string[]]).describe('nom de la skill') },
+      annotations: { readOnlyHint: true },
+      run: async ({ name }) => {
+        const skill = known.find((s) => s.name === name);
+        if (!skill) return textResult(`Skill inconnue : ${String(name)}`, true);
+        try {
+          const text = await readFile(join(SKILLS_DIR, skill.name, 'SKILL.md'), 'utf8');
+          return textResult(parseSkill(skill.name, text).body);
+        } catch {
+          return textResult(`Skill ${skill.name} illisible.`, true);
+        }
+      },
+    },
+  ];
 }
 
 export function onSkillsChanged(fn: () => void): () => void {
@@ -51,7 +84,7 @@ export async function listSkills(): Promise<Skill[]> {
     }
   }
   skills.sort((a, b) => a.name.localeCompare(b.name));
-  names = skills.map((s) => s.name);
+  known = skills;
   return skills;
 }
 

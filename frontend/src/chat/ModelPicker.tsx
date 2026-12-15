@@ -14,7 +14,8 @@ function loadPrefs(): { model?: string; effort?: string } {
 
 /**
  * Choix du modèle et du niveau de réflexion, mémorisés dans le navigateur. La liste vient du
- * compte Claude configuré (GET /api/models). Valeur vide = défaut de Claude Code (ou du .env).
+ * compte du moteur configuré, Claude ou Copilot (GET /api/models). Valeur vide = défaut du
+ * moteur (ou du .env).
  * Un changement s'applique au message suivant, sans perdre la conversation.
  */
 export function useModelChoice() {

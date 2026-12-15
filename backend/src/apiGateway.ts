@@ -1,6 +1,6 @@
-import { createSdkMcpServer, tool, type McpSdkServerConfigWithInstance } from '@anthropic-ai/claude-agent-sdk';
 import * as z from 'zod';
 import type { ApiToolInfo } from '@aiassistant/shared';
+import { textResult, toolId, type ToolDef, type ToolResult } from './tools';
 
 /**
  * Passerelle API : transforme les specs OpenAPI des backends métier en outils pour le bot.
@@ -131,7 +131,7 @@ function toolsFromSpec(api: string, baseUrl: string, spec: Json): ApiTool[] {
       tools.push({
         api,
         name,
-        id: `mcp__${api}__${name}`,
+        id: toolId({ server: api, name }),
         title,
         description: `${title}. ${op.description ?? ''}\n[API ${api} · GET ${path} · lecture seule, avec les droits de l'utilisateur connecté]`,
         screens: Array.isArray(op['x-agent'].screens) ? op['x-agent'].screens : null,
@@ -145,34 +145,25 @@ function toolsFromSpec(api: string, baseUrl: string, spec: Json): ApiTool[] {
   return tools;
 }
 
-/* ------------------------------ Serveurs MCP ------------------------------ */
+/* ------------------------------ Outils ------------------------------ */
 
 /**
- * Un serveur MCP en mémoire par API (outils mcp__crm__…). `getToken` donne le jeton de
- * l'utilisateur au moment de l'appel : il ne passe jamais par le prompt.
+ * Un serveur MCP par API (outils mcp__crm__…). `getToken` donne le jeton de l'utilisateur au
+ * moment de l'appel : il ne passe jamais par le prompt.
  */
-export function createApiServers(tools: ApiTool[], getToken: () => string | null): Record<string, McpSdkServerConfigWithInstance> {
-  const byApi = new Map<string, ApiTool[]>();
-  for (const t of tools) byApi.set(t.api, [...(byApi.get(t.api) ?? []), t]);
-
-  const servers: Record<string, McpSdkServerConfigWithInstance> = {};
-  for (const [api, list] of byApi) {
-    servers[api] = createSdkMcpServer({
-      name: api,
-      version: '1.0.0',
-      alwaysLoad: true,
-      tools: list.map((t) =>
-        tool(t.name, t.description, t.shape, async (args: Record<string, unknown>) => callApi(t, args, getToken()), {
-          annotations: { readOnlyHint: true, openWorldHint: false },
-        }),
-      ),
-    });
-  }
-  return servers;
+export function apiToolDefs(tools: ApiTool[], getToken: () => string | null): ToolDef[] {
+  return tools.map((t) => ({
+    server: t.api,
+    name: t.name,
+    description: t.description,
+    shape: t.shape,
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    run: (args) => callApi(t, args, getToken()),
+  }));
 }
 
-async function callApi(t: ApiTool, args: Record<string, unknown>, token: string | null) {
-  const fail = (text: string) => ({ content: [{ type: 'text' as const, text }], isError: true });
+async function callApi(t: ApiTool, args: Record<string, unknown>, token: string | null): Promise<ToolResult> {
+  const fail = (text: string) => textResult(text, true);
   if (!token) return fail("Aucun utilisateur connecté : impossible d'appeler l'API.");
 
   let path = t.path;
@@ -200,7 +191,7 @@ async function callApi(t: ApiTool, args: Record<string, unknown>, token: string 
       }
       return fail(`HTTP ${r.status} : ${msg.slice(0, 500)}`);
     }
-    return { content: [{ type: 'text' as const, text: body.length > MAX_OUTPUT ? `${body.slice(0, MAX_OUTPUT)}… (tronqué)` : body }] };
+    return textResult(body.length > MAX_OUTPUT ? `${body.slice(0, MAX_OUTPUT)}… (tronqué)` : body);
   } catch (e) {
     return fail(`API ${t.api} injoignable : ${(e as Error).message}`);
   }

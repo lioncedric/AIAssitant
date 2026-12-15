@@ -1,5 +1,6 @@
 /**
- * Protocole entre le frontend (écrans + panel de chat) et le backend (Claude Agent SDK).
+ * Protocole entre le frontend (écrans + panel de chat) et le backend (Claude Agent SDK ou
+ * GitHub Copilot CLI).
  *
  * L'écran actif se décrit par un ScreenSnapshot : ses widgets (avec valeur courante et valeurs
  * permises) et ses actions. Le bot agit sur l'UI par des outils que le backend relaie au
@@ -114,7 +115,7 @@ export interface AiModel {
 /** Réponse de GET /api/models. */
 export interface ModelsInfo {
   models: AiModel[];
-  /** Défauts du .env (CLAUDE_CODE_MODEL, CLAUDE_CODE_REASONING_EFFORT), sinon null. */
+  /** Défauts du .env (CLAUDE_CODE_MODEL / COPILOT_MODEL, …_REASONING_EFFORT), sinon null. */
   defaultModel: string | null;
   defaultEffort: Effort | null;
   error?: string;
@@ -148,8 +149,13 @@ export type ServerMessage =
   | { type: 'error'; message: string };
 
 export interface AssistantStatus {
-  /** Origine des identifiants : token d'abonnement, clé API, ou connexion locale de Claude Code. */
-  auth: 'oauth_token' | 'api_key' | 'local_login';
+  /** Moteur de l'assistant (AI_ENGINE) : Claude Agent SDK ou GitHub Copilot CLI. */
+  engine: 'claude' | 'copilot';
+  /**
+   * Origine des identifiants. Claude : token d'abonnement, clé API ou connexion locale de Claude
+   * Code. Copilot : jeton GitHub ou connexion locale de la CLI (`copilot login`).
+   */
+  auth: 'oauth_token' | 'api_key' | 'local_login' | 'github_token' | 'copilot_login';
   model: string | null;
   skills: string[];
   /** Outils tirés des API métier (passerelle OpenAPI), pour l'affichage dans le chat. */
